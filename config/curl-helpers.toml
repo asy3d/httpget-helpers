@@ -1,0 +1,7 @@
+# Defaults for bin/httpget.
+# Every key is optional; missing keys fall back to config_defaults.
+
+timeout = 10
+show_body = 1
+timing_format = "ms"
+user_agent = "httpget/1.0 (curl helpers)"
