@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+repo_root=$(cd -- "$script_dir/.." && pwd)
+
+# shellcheck source=../lib/config.bash
+. "$repo_root/lib/config.bash"
+# shellcheck source=../lib/timing.bash
+. "$repo_root/lib/timing.bash"
+
+usage() {
+  cat <<'USAGE'
+usage: httpget [-X METHOD] [-H HEADER] [-d DATA] [-o FILE] [-c CONFIG] URL
+
+Prints one line: status=<code> total=<time> connect=<time>
+USAGE
+}
+
+main() {
+  local method=GET url= data= output= config_file="$repo_root/config/curl-helpers.toml"
+  local -a headers=()
+
+  while [ $# -gt 0 ]; do
+    case $1 in
+      -X|--request)
+        method=${2:?missing method}
+        shift 2
+        ;;
+      -H|--header)
+        headers+=(-H "${2:?missing header}")
+        shift 2
+        ;;
+      -d|--data)
+        data=${2:?missing data}
+        shift 2
+        ;;
+      -o|--output)
+        output=${2:?missing path}
+        shift 2
+        ;;
+      -c|--config)
+        config_file=${2:?missing path}
+        shift 2
+        ;;
+      -h|--help)
+        usage
+        return 0
+        ;;
+      --)
+        shift
+        break
+        ;;
+      -*)
+        printf 'httpget: unknown flag %s\n' "$1" >&2
+        usage >&2
+        return 64
+        ;;
+      *)
+        url=$1
+        shift
+        ;;
+    esac
+  done
+
+  if [ -z "$url" ]; then
+    usage >&2
+    return 64
+  fi
+
+  config_defaults
+  config_load "$config_file" || return 78
+
+  local body_file
+  body_file=$(mktemp "${TMPDIR:-/tmp}/httpget.XXXXXX")
+  trap 'rm -f "$body_file"' EXIT
+
+  local -a curl_args=(--silent --show-error --location --max-time "$CONFIG_TIMEOUT" --request "$method")
+  if [ -n "$CONFIG_USER_AGENT" ]; then
+    curl_args+=(-H "User-Agent: $CONFIG_USER_AGENT")
+  fi
+  if [ ${#headers[@]} -gt 0 ]; then
+    curl_args+=("${headers[@]}")
+  fi
+  if [ -n "$data" ]; then
+    curl_args+=(--data "$data")
+  fi
+  curl_args+=(--output "$body_file" --write-out '%{http_code} %{time_total} %{time_connect}' "$url")
+
+  local metrics
+  if ! metrics=$(curl "${curl_args[@]}"); then
+    printf 'httpget: request failed\n' >&2
+    return 7
+  fi
+
+  local status total_s connect_s
+  read -r status total_s connect_s <<< "$metrics"
+
+  timing_line "$status" "$(seconds_to_ms "$total_s")" "$(seconds_to_ms "$connect_s")" "$CONFIG_TIMING_FORMAT"
+
+  if [ -n "$output" ]; then
+    cp -- "$body_file" "$output"
+  elif [ "$CONFIG_SHOW_BODY" = "1" ]; then
+    cat -- "$body_file"
+  fi
+
+  if [ "$status" -ge 400 ] 2>/dev/null; then
+    return 22
+  fi
+  return 0
+}
+
+main "$@"
