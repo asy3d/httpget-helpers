@@ -29,6 +29,7 @@ expect_eq "format_duration ms" "450ms" "$(format_duration 450)"
 expect_eq "format_duration seconds" "2.500s" "$(format_duration 2500)"
 expect_eq "format_duration empty" "n/a" "$(format_duration '')"
 expect_eq "timing_line" "status=200 total=143ms connect=21ms" "$(timing_line 200 143 21 ms)"
+expect_eq "timing_line raw" "status=500 total=1200ms connect=90ms" "$(timing_line 500 1200 90 raw)"
 
 tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/httpget-tests.XXXXXX")
 trap 'rm -rf "$tmp_dir"' EXIT
